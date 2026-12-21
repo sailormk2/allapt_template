@@ -27,4 +27,4 @@ Pickle 앱이 외부 파일로 미니앱을 만들 때 이 파일들을 그대�
 sha256sum manifest.json index.html styles.css app.js app.py hero.png logo.png
 ```
 
-(ZIP으로 받았으면 압축을 푼 폴더에서 위 명령을 돌리면 됩니다. 받기 페이지 `https://modooapt.kr/miniapp`의 SHA-256도 `8e2fe5f4a9f0cea1735c78aee945f2a2bd07db49da3528ccc6602415b60052bc` 입니다.)
+(ZIP으로 받았으면 압축을 푼 폴더에서 위 명령을 돌리면 됩니다. 받기 페이지 `https://modooapt.kr/miniapp`의 SHA-256도 `8e3a26526c5f2002c6e8516992ad2358270df2b2f3a6158bd7b71f959c98387f` 입니다.)
