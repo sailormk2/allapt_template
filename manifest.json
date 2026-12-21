@@ -1,0 +1,135 @@
+{
+  "id": "allapt-miniapp",
+  "name": "모두의 아파트 + AI",
+  "version": "2.0.0",
+  "description": "모두의 아파트 + AI 정식 피클 미니앱 템플릿 — 피클 대행 가입 안내 인트로, 상단 4탭(홈·게시판·내 이력·설정), 홈 7일 막대 그래프, 글 인라인 펼침, 단지 로고 연동, Flask(app.py) API 중계",
+  "siteUrl": "https://modooapt.kr",
+  "apiBaseUrl": "https://modooapt.kr/api",
+  "entry": "index.html",
+  "backend": "app.py",
+  "files": [
+    "manifest.json",
+    "index.html",
+    "styles.css",
+    "app.js",
+    "app.py",
+    "hero.png",
+    "logo.png"
+  ],
+  "assets": {
+    "hero.png": {
+      "role": "홈 상단 수채화 단지 배경",
+      "contentType": "image/png",
+      "url": "https://modooapt.kr/api/agent/miniapp-template/assets/hero.png"
+    },
+    "logo.png": {
+      "role": "인트로 로고 · 단지 로고를 못 불러올 때 대신 쓰는 로고",
+      "contentType": "image/png",
+      "url": "https://modooapt.kr/api/agent/miniapp-template/assets/logo.png"
+    }
+  },
+  "tabs": [
+    {
+      "id": "home",
+      "label": "홈"
+    },
+    {
+      "id": "board",
+      "label": "게시판"
+    },
+    {
+      "id": "history",
+      "label": "내 이력"
+    },
+    {
+      "id": "settings",
+      "label": "설정"
+    }
+  ],
+  "boardMenu": [
+    {
+      "id": "community",
+      "label": "소통공간"
+    },
+    {
+      "id": "notices",
+      "label": "공지"
+    },
+    {
+      "id": "votes",
+      "label": "투표"
+    },
+    {
+      "id": "documents",
+      "label": "문서함"
+    }
+  ],
+  "features": [
+    "인트로: 로고·\"함께 사는 곳이 더 편리해지도록.\"·\"피클과 대화로 가입하세요\" 안내, 이메일 로그인은 접어 둠",
+    "피클 대행 가입: 페이지가 2.5초마다 api/session 을 확인해 피클이 로그인·가입을 끝내면 저절로 대시보드로 넘어감",
+    "홈: 수채화 단지 배경 위 통계 카드 4개(공지·소통·민원·문서)와 최근 7일 미니 막대 그래프",
+    "글 목록: 소통공간 글을 누르면 제자리에서 펼쳐지는 인라인 상세와 좋아요·싫어요",
+    "게시판: 상단 탭 아래 팝업 메뉴(소통공간·공지·투표·문서함)",
+    "단지 로고: api/apt-logo 가 단지 로고(effectiveLogoUrl)를 중계하고 없으면 기본 로고",
+    "내 정보: 설정 탭 카드를 누르면 흐림이 풀려 값이 또렷해짐",
+    "다중 단지: 소속 단지가 2개 이상이면 전환 칩 표시"
+  ],
+  "api": {
+    "load": "/api/load",
+    "session": "/api/session",
+    "apartments": "/api/apartments",
+    "apartmentsSearch": "/api/apartments/search",
+    "signup": "/api/signup",
+    "login": "/api/login",
+    "logout": "/api/logout",
+    "apartment": "/api/apartment",
+    "summary": "/api/summary",
+    "dashboard": "/api/dashboard",
+    "unread": "/api/unread",
+    "community": "/api/community",
+    "board": "/api/board/{slug}",
+    "post": "/api/post/{post_id}",
+    "postReaction": "/api/post/{post_id}/reaction",
+    "votes": "/api/votes",
+    "documents": "/api/documents",
+    "documentsAsk": "/api/documents/ask",
+    "history": "/api/history",
+    "me": "/api/me",
+    "apartmentLogo": "/api/apt-logo"
+  },
+  "upstream": {
+    "summary": "/api/miniapp/summary",
+    "login": "/api/auth/login",
+    "register": "/api/auth/register",
+    "me": "/api/auth/me",
+    "communityPosts": "/api/community/posts",
+    "boardNotices": "/api/boards/notices",
+    "votes": "/api/votes",
+    "documents": "/api/documents",
+    "documentsAsk": "/api/documents/ask",
+    "history": "/api/history",
+    "apartmentProfile": "/api/apartments/{code}/profile",
+    "defaultLogo": "/api/apartments/default-logo",
+    "pickleGuide": "/api/agent/pickle-guide",
+    "skill": "/api/agent/skill.md"
+  },
+  "auth": {
+    "type": "bearer",
+    "storage": "app.py 가 DATA_DIR/session.json 에 서버 쪽으로 보관한다(페이지에 토큰을 노출하지 않음)",
+    "header": "Authorization: Bearer <JWT>",
+    "apartmentHeader": "X-Apartment-Code: <단지 코드>",
+    "note": "로그인·가입은 피클과 대화로 진행하고, 비밀번호는 채팅에 평문으로 남기지 않는다."
+  },
+  "themeTokens": {
+    "--ground": "#f6f7f9",
+    "--card": "#ffffff",
+    "--fill": "#f3f4f6",
+    "--text": "#111214",
+    "--quiet": "#6b7078",
+    "--brand": "#16a06a",
+    "--brand-deep": "#0d8558",
+    "--brand-soft": "#e8f7f0",
+    "--danger": "#d92d20",
+    "--amber": "#d97706"
+  }
+}
