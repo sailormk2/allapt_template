@@ -248,6 +248,114 @@ def login():
         return jsonify({"message": f"로그인 연결 실패: {exc}"}), 502
 
 
+def _pickle_login_reply(payload, status_code: int = 200):
+    # 1회용 코드·토큰 응답은 브라우저·중간 캐시에 남지 않도록 no-store 로 돌려준다.
+    resp = jsonify(payload)
+    resp.status_code = status_code
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _clean_text(value) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+@app.post("/api/pickle-login/request")
+def pickle_login_request():
+    # 1회용 코드 발급 — 코드 원문은 응답에 한 번만 싣고 서버·세션 파일·로그에 저장하지 않는다.
+    body = request.get_json(silent=True) or {}
+    label = _clean_text(body.get("label"))[:60] or "피클 미니앱"
+    try:
+        r = requests.post(
+            BASE_URL + "/auth/pickle-login/request",
+            json={"label": label},
+            headers={"Accept": "application/json"},
+            timeout=8,
+        )
+        try:
+            data = r.json()
+        except Exception:
+            data = {"message": r.text[:300] or f"HTTP {r.status_code}"}
+    except requests.RequestException as exc:
+        return _pickle_login_reply(
+            {"ok": False, "code": "PICKLE_LOGIN_UNAVAILABLE", "message": f"서버 연결 실패: {exc}"}, 502
+        )
+    return _pickle_login_reply(data if isinstance(data, dict) else {"message": "로그인 코드를 받지 못했습니다."}, r.status_code)
+
+
+@app.get("/api/pickle-login/status")
+def pickle_login_status():
+    # 승인 대기 상태 확인(폴링) — 계정·코드 정보는 싣지 않고 그대로 중계한다.
+    request_id = _clean_text(request.args.get("requestId"))
+    if not request_id:
+        return _pickle_login_reply(
+            {"ok": False, "code": "INVALID_QUERY", "message": "requestId 가 필요합니다."}, 400
+        )
+    try:
+        r = requests.get(
+            BASE_URL + "/auth/pickle-login/status",
+            params={"requestId": request_id},
+            headers={"Accept": "application/json"},
+            timeout=8,
+        )
+        try:
+            data = r.json()
+        except Exception:
+            data = {"message": r.text[:300] or f"HTTP {r.status_code}"}
+    except requests.RequestException as exc:
+        return _pickle_login_reply(
+            {"ok": False, "code": "PICKLE_LOGIN_UNAVAILABLE", "message": f"서버 연결 실패: {exc}"}, 502
+        )
+    return _pickle_login_reply(data if isinstance(data, dict) else {"message": "상태를 확인하지 못했습니다."}, r.status_code)
+
+
+@app.post("/api/pickle-login/verify")
+def pickle_login_verify():
+    # 승인된 1회용 코드를 1번만 검증한다 — 성공하면 JWT 를 서버 쪽 session.json 에만 저장하고
+    # 브라우저에는 로그인 결과(loggedIn·user)만 돌려준다(토큰·코드를 응답·로그에 남기지 않는다).
+    body = request.get_json(silent=True) or {}
+    code = _clean_text(body.get("code"))
+    request_id = _clean_text(body.get("requestId"))
+    if not code:
+        return _pickle_login_reply(
+            {"ok": False, "code": "INVALID_CODE", "message": "화면에 뜬 1회용 코드를 확인해 주세요."}, 400
+        )
+    upstream_body = {"code": code}
+    if request_id:
+        upstream_body["requestId"] = request_id
+    try:
+        r = requests.post(
+            BASE_URL + "/auth/pickle-login/verify",
+            json=upstream_body,
+            headers={"Accept": "application/json"},
+            timeout=8,
+        )
+        try:
+            data = r.json()
+        except Exception:
+            data = {"message": r.text[:300] or f"HTTP {r.status_code}"}
+    except requests.RequestException as exc:
+        return _pickle_login_reply(
+            {"ok": False, "code": "PICKLE_LOGIN_UNAVAILABLE", "message": f"서버 연결 실패: {exc}"}, 502
+        )
+    if not isinstance(data, dict):
+        data = {"message": "로그인하지 못했습니다."}
+    if r.status_code != 200 or not data.get("token"):
+        # 실패 응답은 그대로 넘기되 token 이 실려 있으면 뺀다.
+        safe = {key: value for key, value in data.items() if key != "token"}
+        return _pickle_login_reply(safe, r.status_code)
+    user = data.get("user") or {}
+    apt = str(
+        user.get("currentApartmentCode")
+        or user.get("apartmentCode")
+        or request.headers.get("X-Apartment-Code")
+        or body.get("apartmentCode")
+        or ""
+    ).strip()
+    _write_session({"token": data["token"], "apartmentCode": apt})
+    return _pickle_login_reply({"loggedIn": True, "user": user}, 200)
+
+
 @app.post("/api/logout")
 def logout():
     sess = _read_session()

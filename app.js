@@ -1,3 +1,47 @@
+// 화면 꺼짐 방지(Screen Wake Lock) — 통화 중 모두의 아파트 미니앱 화면이 꺼지지 않도록 화면 잠금을 잡아 둔다.
+const KEEP_AWAKE_KEY = "allapt_keep_awake";
+let screenWakeLock = null;
+
+function keepAwakeWanted() {
+  try { return localStorage.getItem(KEEP_AWAKE_KEY) !== "0"; } catch { return true; }
+}
+
+function wakeLockSupported() {
+  return !!(navigator.wakeLock && typeof navigator.wakeLock.request === "function");
+}
+
+async function acquireScreenWakeLock() {
+  if (!keepAwakeWanted() || !wakeLockSupported()) return;
+  if (document.visibilityState !== "visible") return;
+  if (screenWakeLock && !screenWakeLock.released) return;
+  try {
+    screenWakeLock = await navigator.wakeLock.request("screen");
+    screenWakeLock.addEventListener("release", () => { screenWakeLock = null; });
+  } catch {
+    screenWakeLock = null;
+  }
+}
+
+function releaseScreenWakeLock() {
+  if (!screenWakeLock) return;
+  try { screenWakeLock.release(); } catch {}
+  screenWakeLock = null;
+}
+
+function syncKeepAwakeUi() {
+  const btn = $("keep-awake-toggle");
+  const hint = $("keep-awake-hint");
+  const on = keepAwakeWanted();
+  if (btn) {
+    btn.setAttribute("aria-checked", on ? "true" : "false");
+    btn.classList.toggle("on", on);
+  }
+  if (hint) {
+    if (!wakeLockSupported()) hint.textContent = "이 기기에서는 화면 켜 두기를 쓸 수 없어요";
+    else hint.textContent = on ? "켜짐 · 미니앱이 보이는 동안 화면이 꺼지지 않아요" : "꺼짐";
+  }
+}
+
 const state = {
   tab: sessionStorage.getItem("allapt_tab") || "home",
   board: sessionStorage.getItem("allapt_board") || "community",
@@ -84,12 +128,267 @@ function startLoginWatch() {
   }, 2500);
 }
 
+// === 피클로 간편 로그인(1회용 코드) ===
+// 코드·요청 ID 는 이 메모리에만 두고 localStorage·sessionStorage·로그에 남기지 않습니다.
+const PICKLE_LOGIN_POLL_MS = 3000;
+const PICKLE_LOGIN_LABEL = "피클 미니앱";
+const pickleLogin = {
+  requestId: "",
+  code: "",
+  expiresAt: 0,
+  pollTimer: null,
+  tickTimer: null,
+  verifying: false,
+  verifyRetries: 0,
+  busy: false,
+};
+
+function stopPickleLoginTimers() {
+  if (pickleLogin.pollTimer) {
+    clearInterval(pickleLogin.pollTimer);
+    pickleLogin.pollTimer = null;
+  }
+  if (pickleLogin.tickTimer) {
+    clearInterval(pickleLogin.tickTimer);
+    pickleLogin.tickTimer = null;
+  }
+}
+
+function setPickleLoginError(msg) {
+  const el = $("pickle-login-error");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("hidden", !msg);
+}
+
+function setPickleLoginStatus(msg) {
+  const el = $("pickle-login-status");
+  if (el) el.textContent = msg || "";
+}
+
+function fmtPickleCountdown(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function resetPickleLoginState() {
+  stopPickleLoginTimers();
+  pickleLogin.requestId = "";
+  pickleLogin.code = "";
+  pickleLogin.expiresAt = 0;
+  pickleLogin.verifying = false;
+  pickleLogin.verifyRetries = 0;
+  pickleLogin.busy = false;
+  const codeEl = $("pickle-login-code");
+  if (codeEl) codeEl.textContent = "---------";
+  const timerEl = $("pickle-login-timer");
+  if (timerEl) timerEl.textContent = "5:00";
+  setPickleLoginStatus("");
+  setPickleLoginError("");
+  const copyBtn = $("pickle-login-copy");
+  if (copyBtn) {
+    copyBtn.disabled = true;
+    copyBtn.textContent = "코드 복사";
+  }
+  const reissueBtn = $("pickle-login-reissue");
+  if (reissueBtn) reissueBtn.classList.add("hidden");
+}
+
+function closePickleLoginPanel() {
+  const panel = $("pickle-login-panel");
+  if (panel) panel.classList.add("hidden");
+  const btn = $("pickle-login-btn");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function handlePickleLoginExpired(message) {
+  stopPickleLoginTimers();
+  pickleLogin.requestId = "";
+  pickleLogin.code = "";
+  pickleLogin.expiresAt = 0;
+  pickleLogin.verifying = false;
+  const codeEl = $("pickle-login-code");
+  if (codeEl) codeEl.textContent = "---------";
+  const timerEl = $("pickle-login-timer");
+  if (timerEl) timerEl.textContent = "0:00";
+  const copyBtn = $("pickle-login-copy");
+  if (copyBtn) copyBtn.disabled = true;
+  setPickleLoginStatus("");
+  setPickleLoginError(message || "코드가 만료됐어요. 새 코드를 받아 주세요.");
+  const reissueBtn = $("pickle-login-reissue");
+  if (reissueBtn) reissueBtn.classList.remove("hidden");
+}
+
+async function pickleLoginJson(path, options = {}) {
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+function tickPickleLoginCountdown() {
+  if (!pickleLogin.expiresAt) return;
+  const remaining = pickleLogin.expiresAt - Date.now();
+  const timerEl = $("pickle-login-timer");
+  if (timerEl) timerEl.textContent = fmtPickleCountdown(remaining);
+  if (remaining <= 0) handlePickleLoginExpired("시간이 다 됐어요. 새 코드를 받아 주세요.");
+}
+
+function resumePickleLoginTimers() {
+  if (!pickleLogin.requestId) return;
+  if (pickleLogin.expiresAt && pickleLogin.expiresAt <= Date.now()) {
+    handlePickleLoginExpired("시간이 다 됐어요. 새 코드를 받아 주세요.");
+    return;
+  }
+  if (!pickleLogin.tickTimer) pickleLogin.tickTimer = setInterval(tickPickleLoginCountdown, 1000);
+  if (!pickleLogin.pollTimer) pickleLogin.pollTimer = setInterval(pollPickleLoginStatus, PICKLE_LOGIN_POLL_MS);
+  tickPickleLoginCountdown();
+}
+
+async function startPickleLogin() {
+  if (pickleLogin.busy) return;
+  resetPickleLoginState();
+  pickleLogin.busy = true;
+  setPickleLoginStatus("5분짜리 1회용 코드를 준비하고 있어요…");
+  try {
+    const { ok, data } = await pickleLoginJson("api/pickle-login/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label: PICKLE_LOGIN_LABEL }),
+    });
+    pickleLogin.busy = false;
+    if (!ok || !data.requestId || !data.code) {
+      setPickleLoginStatus("");
+      setPickleLoginError(data.message || "1회용 코드를 받지 못했어요. 다시 시도해 주세요.");
+      const reissueBtn = $("pickle-login-reissue");
+      if (reissueBtn) reissueBtn.classList.remove("hidden");
+      return;
+    }
+    pickleLogin.requestId = String(data.requestId);
+    pickleLogin.code = String(data.code);
+    pickleLogin.expiresAt = Date.parse(data.expiresAt) || Date.now() + 5 * 60 * 1000;
+    pickleLogin.verifyRetries = 0;
+    const codeEl = $("pickle-login-code");
+    if (codeEl) codeEl.textContent = pickleLogin.code;
+    const copyBtn = $("pickle-login-copy");
+    if (copyBtn) copyBtn.disabled = false;
+    setPickleLoginError("");
+    setPickleLoginStatus("화면에 뜬 코드를 피클에게 말해 주세요. 피클이 확인하면 저절로 로그인돼요.");
+    resumePickleLoginTimers();
+  } catch {
+    pickleLogin.busy = false;
+    setPickleLoginStatus("");
+    setPickleLoginError("서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    const reissueBtn = $("pickle-login-reissue");
+    if (reissueBtn) reissueBtn.classList.remove("hidden");
+  }
+}
+
+async function pollPickleLoginStatus() {
+  if (!pickleLogin.requestId || pickleLogin.verifying) return;
+  const requestId = pickleLogin.requestId;
+  try {
+    const { ok, status, data } = await pickleLoginJson(
+      `api/pickle-login/status?requestId=${encodeURIComponent(requestId)}`
+    );
+    if (pickleLogin.requestId !== requestId) return; // 그 사이 새 코드를 받았다
+    if (status === 404 || data.code === "PICKLE_LOGIN_NOT_FOUND") {
+      handlePickleLoginExpired("코드를 찾을 수 없어요. 새 코드를 받아 주세요.");
+      return;
+    }
+    if (!ok) {
+      if (status === 429) {
+        const wait = Number(data.retryAfterSeconds || 0);
+        setPickleLoginStatus(wait ? `${wait}초 뒤에 다시 확인할게요…` : "잠시 뒤에 다시 확인할게요…");
+      }
+      return; // 일시 오류 — 다음 폴링에서 다시 확인합니다.
+    }
+    const fromServer = data.expiresAt ? Date.parse(data.expiresAt) : NaN;
+    if (Number.isFinite(fromServer)) pickleLogin.expiresAt = fromServer;
+    // USED 는 approved: true 로도 오기 때문에 승인(APPROVED)보다 먼저 걸러야 합니다.
+    if (data.status === "EXPIRED" || data.status === "USED") {
+      handlePickleLoginExpired(
+        data.status === "USED"
+          ? "이미 사용된 코드예요. 새 코드를 받아 주세요."
+          : "시간이 다 됐어요. 새 코드를 받아 주세요."
+      );
+      return;
+    }
+    if (data.status === "APPROVED") {
+      await verifyPickleLogin();
+    }
+  } catch {
+    // 네트워크 일시 오류는 다음 폴링에서 다시 확인합니다.
+  }
+}
+
+function retryPickleLoginVerify(code, requestId) {
+  pickleLogin.verifyRetries += 1;
+  setTimeout(() => {
+    if (pickleLogin.code !== code || pickleLogin.requestId !== requestId) return;
+    pickleLogin.verifying = false;
+    verifyPickleLogin();
+  }, 1500);
+}
+
+async function verifyPickleLogin() {
+  if (pickleLogin.verifying || !pickleLogin.code || !pickleLogin.requestId) return;
+  pickleLogin.verifying = true;
+  stopPickleLoginTimers(); // 확인하는 동안 폴링·카운트다운을 멈춥니다.
+  setPickleLoginError("");
+  setPickleLoginStatus("승인됐어요. 로그인 중…");
+  const code = pickleLogin.code;
+  const requestId = pickleLogin.requestId;
+  let status = 0;
+  let data = {};
+  try {
+    const res = await pickleLoginJson("api/pickle-login/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, requestId }),
+    });
+    status = res.status;
+    data = res.data || {};
+    if (res.ok && data.loggedIn) {
+      // 성공 — 메모리의 코드를 즉시 지우고 대시보드로 들어갑니다(토큰은 app.py 서버 세션에만 있음).
+      resetPickleLoginState();
+      closePickleLoginPanel();
+      rememberLogin(true);
+      showMain();
+      setTab("home");
+      await refreshAll();
+      return;
+    }
+  } catch {
+    status = 0;
+  }
+  pickleLogin.verifying = false;
+  if (status === 409 && (data.code === "PICKLE_LOGIN_NOT_APPROVED" || data.status === "PENDING")) {
+    setPickleLoginStatus("아직 피클의 승인이 없어요. 화면에 뜬 코드를 피클에게 말해 주세요.");
+    resumePickleLoginTimers();
+    return;
+  }
+  if (status === 0 || status >= 500) {
+    if (pickleLogin.verifyRetries < 2) {
+      setPickleLoginStatus("로그인 확인을 다시 시도하고 있어요…");
+      retryPickleLoginVerify(code, requestId);
+      return;
+    }
+    handlePickleLoginExpired("로그인하지 못했어요. 새 코드를 받아 주세요.");
+    return;
+  }
+  handlePickleLoginExpired(data.message || "로그인하지 못했어요. 새 코드를 받아 주세요.");
+}
+
 function showLogin() {
   document.documentElement.classList.remove("resume");
   $("app").classList.add("splash");
   $("intro-view").classList.remove("hidden");
   $("main-view").classList.add("hidden");
   $("top-tabs").classList.add("hidden");
+  resetPickleLoginState();
+  closePickleLoginPanel();
   startLoginWatch();
 }
 
@@ -98,6 +397,8 @@ function showMain({ instant = false } = {}) {
   const main = $("main-view");
 
   stopLoginWatch();
+  resetPickleLoginState();
+  closePickleLoginPanel();
 
   const reveal = () => {
     intro.classList.add("hidden");
@@ -697,9 +998,71 @@ function boardMenuOpen() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  // === 이메일 로그인은 접어 두고, 기본은 피클에게 가입 맡기기 ===
+  // === 인트로 선택 카드: 피클과 가입(안내 펼치기) / 이메일 직접 로그인(제품 펼치기) ===
+  const pickleBtn = $("pickle-signup-btn");
+  if (pickleBtn) {
+    pickleBtn.addEventListener("click", () => {
+      const guide = $("pickle-guide");
+      const open = guide.classList.toggle("hidden") === false;
+      pickleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+
+  const pickleLoginBtn = $("pickle-login-btn");
+  if (pickleLoginBtn) {
+    pickleLoginBtn.addEventListener("click", () => {
+      const panel = $("pickle-login-panel");
+      const open = panel.classList.toggle("hidden") === false;
+      pickleLoginBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (!open) {
+        stopPickleLoginTimers(); // 닫으면 잠시 멈추고, 다시 열면 이어서 확인합니다.
+        return;
+      }
+      if (!pickleLogin.requestId && !pickleLogin.code) startPickleLogin();
+      else resumePickleLoginTimers();
+    });
+  }
+
+  const pickleCopyBtn = $("pickle-login-copy");
+  if (pickleCopyBtn) {
+    pickleCopyBtn.addEventListener("click", async () => {
+      if (!pickleLogin.code) return;
+      const code = pickleLogin.code;
+      let copied = false;
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(code);
+          copied = true;
+        }
+      } catch {}
+      if (!copied) {
+        try {
+          const area = document.createElement("textarea");
+          area.value = code;
+          area.setAttribute("readonly", "");
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          copied = document.execCommand("copy");
+          area.remove();
+        } catch { copied = false; }
+      }
+      pickleCopyBtn.textContent = copied ? "복사됐어요" : "길게 눌러 복사해 주세요";
+      setTimeout(() => { pickleCopyBtn.textContent = "코드 복사"; }, 1800);
+    });
+  }
+
+  const pickleReissueBtn = $("pickle-login-reissue");
+  if (pickleReissueBtn) {
+    pickleReissueBtn.addEventListener("click", () => { startPickleLogin(); });
+  }
+
   $("show-email-login").addEventListener("click", () => {
-    $("login-form").classList.toggle("hidden");
+    const form = $("login-form");
+    const open = form.classList.toggle("hidden") === false;
+    $("show-email-login").setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) $("login-email").focus({ preventScroll: true });
   });
 
   $("login-form").addEventListener("submit", async (e) => {
@@ -807,12 +1170,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
+    acquireScreenWakeLock();
     if ($("main-view").classList.contains("hidden")) {
       startLoginWatch();
+      if (pickleLogin.requestId && !pickleLogin.verifying) resumePickleLoginTimers();
       return;
     }
     refreshAll().catch(() => {});
   });
+
+  const keepAwakeBtn = $("keep-awake-toggle");
+  if (keepAwakeBtn) {
+    keepAwakeBtn.addEventListener("click", () => {
+      const next = !keepAwakeWanted();
+      try { localStorage.setItem(KEEP_AWAKE_KEY, next ? "1" : "0"); } catch {}
+      if (next) acquireScreenWakeLock();
+      else releaseScreenWakeLock();
+      syncKeepAwakeUi();
+    });
+  }
+  syncKeepAwakeUi();
+  acquireScreenWakeLock();
 
   boot();
 });
