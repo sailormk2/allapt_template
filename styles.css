@@ -16,6 +16,8 @@
   --danger: #d92d20;
   --amber: #d97706;
   --green: #0d8558;
+  --field-border: #d2d7de;
+  --field-border-strong: #b4bcc8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -37,6 +39,8 @@
     --danger: #f97066;
     --amber: #fbbf24;
     --green: #34d399;
+    --field-border: #3a3f49;
+    --field-border-strong: #59606e;
   }
 }
 
@@ -444,18 +448,30 @@ input[type="email"],
 input[type="password"] {
   appearance: none;
   width: 100%;
-  min-height: 44px;
+  min-height: 46px;
   padding: 10px 14px;
-  border: none;
+  border: 1.5px solid var(--field-border);
   border-radius: 12px;
-  background: var(--fill);
+  background: var(--card);
   color: var(--text);
   font-family: inherit;
   font-size: 15px;
   outline: none;
+  box-shadow: inset 0 1px 2px rgba(17, 18, 20, 0.04);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+input::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+input[type="text"]:hover,
+input[type="email"]:hover,
+input[type="password"]:hover {
+  border-color: var(--field-border-strong);
 }
 input:focus {
-  box-shadow: 0 0 0 2px var(--key);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
 }
 
 .form-error {
@@ -1123,3 +1139,204 @@ input:focus {
   filter: blur(0);
   opacity: 1;
 }
+
+/* 화면 꺼짐 방지 (Screen Wake Lock) — 설정 탭 스위치 */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.switch-text h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.switch-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--quiet);
+}
+.switch {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 32px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  position: relative;
+  cursor: pointer;
+}
+.switch::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 50%;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 999px;
+  background: var(--fill);
+  border: 1px solid var(--dock-border);
+  transition: background 160ms ease-out;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin-top: -12px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 160ms ease-out;
+}
+.switch[aria-checked="true"]::before { background: var(--brand); border-color: var(--brand); }
+.switch[aria-checked="true"]::after { transform: translateX(20px); }
+
+/* === 인트로 선택 카드 (피클과 가입 / 이메일 로그인) === */
+.intro-choices {
+  width: 100%;
+  max-width: 340px;
+  margin: 10px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+.intro-choice {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  border: 1px solid var(--dock-border);
+  background: var(--card);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 120ms ease-out, background 160ms ease-out;
+}
+.intro-choice:active { transform: scale(0.98); }
+.intro-choice-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.intro-choice-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+.intro-choice-sub {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--quiet);
+}
+.intro-choice-chev {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: var(--faint);
+  transition: transform 180ms ease;
+}
+.intro-choice[aria-expanded="true"] .intro-choice-chev { transform: rotate(90deg); color: var(--brand-deep); }
+
+.intro-choice-brand {
+  background: var(--brand-soft);
+  border-color: transparent;
+}
+.intro-choice-brand .intro-choice-title { font-size: 18px; }
+.intro-guide {
+  margin: -2px 4px 2px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--quiet);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.intro-choices #login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 4px 2px;
+}
+.intro-register {
+  margin: 2px 0 0;
+  text-align: center;
+}
+.intro-register-link {
+  display: inline-block;
+  padding: 6px 4px;
+  color: var(--brand-deep);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.intro-register-link:active { opacity: 0.7; }
+
+/* === 피클로 간편 로그인(1회용 코드) === */
+.pickle-login-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--fill);
+}
+.pickle-login-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--quiet);
+}
+.pickle-code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--dock-border);
+}
+.pickle-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text);
+  user-select: all;
+  -webkit-user-select: all;
+}
+.pickle-timer {
+  flex: 0 0 auto;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand-deep);
+}
+.pickle-login-status {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--quiet);
+}
+.pickle-login-status:empty { display: none; }
+.pickle-login-actions {
+  display: flex;
+  gap: 8px;
+}
+.pickle-login-actions .btn { flex: 1 1 0; }
+.pickle-login-actions .btn:disabled { opacity: 0.5; }

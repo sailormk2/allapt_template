@@ -20,16 +20,48 @@
         <h1 class="intro-tagline">함께 사는 곳이<br><em>더 편리해지도록.</em></h1>
         <p class="intro-sub">우리 단지의 소식부터 필요한 서류까지, 한 화면에서.</p>
 
-        <div class="intro-note">
-          <div class="intro-note-inner">
-            <span class="intro-note-badge"><i class="dot" aria-hidden="true"></i>피클과 함께 가입</span>
-            <p class="intro-note-lead">피클과 대화로 가입하세요</p>
-            <p class="intro-note-sub">가입부터 로그인까지, 말로 하면 끝나요.</p>
-          </div>
-        </div>
+        <div class="intro-choices">
+          <button id="pickle-signup-btn" type="button" class="intro-choice intro-choice-brand" aria-expanded="false" aria-controls="pickle-guide">
+            <span class="intro-choice-main">
+              <span class="intro-note-badge"><i class="dot" aria-hidden="true"></i>피클과 함께 가입</span>
+              <span class="intro-choice-title">피클과 대화로 가입하세요</span>
+              <span class="intro-choice-sub">가입부터 로그인까지, 말로 하면 끝나요.</span>
+            </span>
+            <svg class="intro-choice-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <p id="pickle-guide" class="intro-guide hidden">쓰고 계신 피클에게 “모두의 아파트 가입하고 싶어”라고 말해 보세요. 피클이 가입부터 안내해 드려요. 이메일로 직접 가입하려면 아래 회원가입 링크를 열어 주세요.</p>
 
-        <button id="show-email-login" type="button" class="text-btn">이미 계정이 있어요 — 이메일로 로그인</button>
-        <form id="login-form" class="hidden">
+          <button id="pickle-login-btn" type="button" class="intro-choice intro-choice-brand" aria-expanded="false" aria-controls="pickle-login-panel">
+            <span class="intro-choice-main">
+              <span class="intro-note-badge"><i class="dot" aria-hidden="true"></i>피클로 간편 로그인</span>
+              <span class="intro-choice-title">피클로 간편 로그인(1회용 코드)</span>
+              <span class="intro-choice-sub">화면에 뜬 5분 코드를 피클에게 말하면 바로 로그인</span>
+            </span>
+            <svg class="intro-choice-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <div id="pickle-login-panel" class="pickle-login-panel hidden" aria-live="polite">
+            <p class="pickle-login-lead">화면에 뜬 5분짜리 1회용 코드를 피클에게 말해 주세요. 피클이 확인하면 저절로 로그인돼요.</p>
+            <div class="pickle-code-box">
+              <span id="pickle-login-code" class="pickle-code" aria-label="1회용 로그인 코드">---------</span>
+              <span id="pickle-login-timer" class="pickle-timer" aria-label="남은 시간">5:00</span>
+            </div>
+            <p id="pickle-login-status" class="pickle-login-status" role="status"></p>
+            <p id="pickle-login-error" class="form-error hidden" role="alert"></p>
+            <a id="pickle-login-approve" class="btn btn-primary btn-full" href="prompt:모두의 아파트 미니앱 피클로 로그인 코드 승인해줘">피클에게 승인 부탁하기</a>
+            <div class="pickle-login-actions">
+              <button id="pickle-login-copy" type="button" class="btn btn-ghost" disabled>코드 복사</button>
+              <button id="pickle-login-reissue" type="button" class="btn btn-ghost hidden">새 코드 받기</button>
+            </div>
+          </div>
+
+          <button id="show-email-login" type="button" class="intro-choice" aria-expanded="false" aria-controls="login-form">
+            <span class="intro-choice-main">
+              <span class="intro-choice-title">이미 계정이 있어요</span>
+              <span class="intro-choice-sub">이메일로 직접 로그인</span>
+            </span>
+            <svg class="intro-choice-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <form id="login-form" class="hidden">
           <label class="field">
             <span class="field-label">이메일</span>
             <input id="login-email" type="email" autocomplete="email" placeholder="name@example.com" required>
@@ -40,7 +72,11 @@
           </label>
           <p id="login-error" class="form-error hidden"></p>
           <button id="login-submit" type="submit" class="btn btn-primary btn-full">로그인</button>
-        </form>
+          </form>
+          <p class="intro-register">
+            <a class="intro-register-link" href="https://modooapt.kr/register" target="_blank" rel="noopener noreferrer">이메일로 직접 회원가입하기</a>
+          </p>
+        </div>
       </div>
     </section>
 
@@ -173,6 +209,15 @@
           <div id="settings-apartments" class="list-stack"></div>
           <div class="action-row">
             <a class="btn btn-primary btn-full" href="prompt:모두의 아파트 미니앱에서 내 계정에 다른 아파트를 추가 가입해줘">다른 단지 추가 가입하기</a>
+          </div>
+        </div>
+        <div class="card section-card">
+          <div class="switch-row">
+            <div class="switch-text">
+              <h2 id="keep-awake-title">화면 꺼짐 방지</h2>
+              <p id="keep-awake-hint" class="switch-hint">켜짐 · 미니앱이 보이는 동안 화면이 꺼지지 않아요</p>
+            </div>
+            <button id="keep-awake-toggle" type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="keep-awake-title"></button>
           </div>
         </div>
         <div class="card section-card">
