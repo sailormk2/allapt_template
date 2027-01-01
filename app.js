@@ -119,6 +119,7 @@ function startLoginWatch() {
   loginWatch = setInterval(async () => {
     try {
       const sess = await fetch("api/session").then((r) => r.json());
+      applyTemplateVersion(sess.templateVersion);
       if (!sess.loggedIn) return;
       stopLoginWatch();
       showMain();
@@ -130,12 +131,21 @@ function startLoginWatch() {
 
 // === 피클로 간편 로그인(1회용 코드) ===
 // 코드·요청 ID 는 이 메모리에만 두고 localStorage·sessionStorage·로그에 남기지 않습니다.
+// H-1: 3초 고정 폴링 대신 429 면 retryAfterSeconds(서버가 알려 준 초)만큼 쉬었다가 다시 확인하고,
+// 30초 넘게 기다리거나 오류가 이어지면 간격을 늘려 같은 IP 의 상태확인 한도를 아낍니다.
 const PICKLE_LOGIN_POLL_MS = 3000;
+const PICKLE_LOGIN_POLL_SLOW_MS = 5000;
+const PICKLE_LOGIN_POLL_SLOW_AFTER_MS = 30000;
+const PICKLE_LOGIN_POLL_MAX_MS = 30000;
+const PICKLE_LOGIN_BACKOFF_MAX_MS = 15 * 60 * 1000;
 const PICKLE_LOGIN_LABEL = "피클 미니앱";
 const pickleLogin = {
   requestId: "",
   code: "",
   expiresAt: 0,
+  startedAt: 0,
+  pollErrors: 0,
+  nextPollAt: 0,
   pollTimer: null,
   tickTimer: null,
   verifying: false,
@@ -145,13 +155,38 @@ const pickleLogin = {
 
 function stopPickleLoginTimers() {
   if (pickleLogin.pollTimer) {
-    clearInterval(pickleLogin.pollTimer);
+    clearTimeout(pickleLogin.pollTimer);
     pickleLogin.pollTimer = null;
   }
   if (pickleLogin.tickTimer) {
     clearInterval(pickleLogin.tickTimer);
     pickleLogin.tickTimer = null;
   }
+}
+
+function nextPickleLoginPollMs() {
+  // 오류가 이어지면 3→6→12→24초(최대 30초)로 물러서고, 30초 넘게 대기 중이면 5초 간격으로 확인합니다.
+  if (pickleLogin.pollErrors > 0) {
+    return Math.min(PICKLE_LOGIN_POLL_MAX_MS, PICKLE_LOGIN_POLL_MS * 2 ** Math.min(pickleLogin.pollErrors, 3));
+  }
+  if (pickleLogin.startedAt && Date.now() - pickleLogin.startedAt >= PICKLE_LOGIN_POLL_SLOW_AFTER_MS) {
+    return PICKLE_LOGIN_POLL_SLOW_MS;
+  }
+  return PICKLE_LOGIN_POLL_MS;
+}
+
+function schedulePickleLoginPoll(delayMs) {
+  if (pickleLogin.pollTimer) {
+    clearTimeout(pickleLogin.pollTimer);
+    pickleLogin.pollTimer = null;
+  }
+  if (!pickleLogin.requestId || pickleLogin.verifying) return;
+  const delay = Math.min(PICKLE_LOGIN_BACKOFF_MAX_MS, Math.max(1000, Number(delayMs) || 0));
+  pickleLogin.nextPollAt = Date.now() + delay;
+  pickleLogin.pollTimer = setTimeout(() => {
+    pickleLogin.pollTimer = null;
+    pollPickleLoginStatus();
+  }, delay);
 }
 
 function setPickleLoginError(msg) {
@@ -178,6 +213,9 @@ function resetPickleLoginState() {
   pickleLogin.requestId = "";
   pickleLogin.code = "";
   pickleLogin.expiresAt = 0;
+  pickleLogin.startedAt = 0;
+  pickleLogin.pollErrors = 0;
+  pickleLogin.nextPollAt = 0;
   pickleLogin.verifying = false;
   pickleLogin.verifyRetries = 0;
   pickleLogin.busy = false;
@@ -208,6 +246,9 @@ function handlePickleLoginExpired(message) {
   pickleLogin.requestId = "";
   pickleLogin.code = "";
   pickleLogin.expiresAt = 0;
+  pickleLogin.startedAt = 0;
+  pickleLogin.pollErrors = 0;
+  pickleLogin.nextPollAt = 0;
   pickleLogin.verifying = false;
   const codeEl = $("pickle-login-code");
   if (codeEl) codeEl.textContent = "---------";
@@ -242,7 +283,11 @@ function resumePickleLoginTimers() {
     return;
   }
   if (!pickleLogin.tickTimer) pickleLogin.tickTimer = setInterval(tickPickleLoginCountdown, 1000);
-  if (!pickleLogin.pollTimer) pickleLogin.pollTimer = setInterval(pollPickleLoginStatus, PICKLE_LOGIN_POLL_MS);
+  if (!pickleLogin.pollTimer) {
+    // 패널을 닫았다 열어도 429 로 정해 둔 다음 확인 시각(retryAfterSeconds)은 그대로 지킵니다.
+    const wait = pickleLogin.nextPollAt ? pickleLogin.nextPollAt - Date.now() : 0;
+    schedulePickleLoginPoll(wait > 0 ? wait : nextPickleLoginPollMs());
+  }
   tickPickleLoginCountdown();
 }
 
@@ -268,6 +313,9 @@ async function startPickleLogin() {
     pickleLogin.requestId = String(data.requestId);
     pickleLogin.code = String(data.code);
     pickleLogin.expiresAt = Date.parse(data.expiresAt) || Date.now() + 5 * 60 * 1000;
+    pickleLogin.startedAt = Date.now();
+    pickleLogin.pollErrors = 0;
+    pickleLogin.nextPollAt = 0;
     pickleLogin.verifyRetries = 0;
     const codeEl = $("pickle-login-code");
     if (codeEl) codeEl.textContent = pickleLogin.code;
@@ -298,12 +346,21 @@ async function pollPickleLoginStatus() {
       return;
     }
     if (!ok) {
+      pickleLogin.pollErrors += 1;
       if (status === 429) {
-        const wait = Number(data.retryAfterSeconds || 0);
-        setPickleLoginStatus(wait ? `${wait}초 뒤에 다시 확인할게요…` : "잠시 뒤에 다시 확인할게요…");
+        // 서버가 알려 준 retryAfterSeconds 만큼 쉬었다가 다시 확인합니다(없으면 30초).
+        const retrySeconds = Number(data.retryAfterSeconds || 0);
+        const waitMs = retrySeconds > 0 ? retrySeconds * 1000 : PICKLE_LOGIN_POLL_MAX_MS;
+        setPickleLoginStatus(retrySeconds > 0 ? `${Math.ceil(retrySeconds)}초 뒤에 다시 확인할게요…` : "잠시 뒤에 다시 확인할게요…");
+        schedulePickleLoginPoll(waitMs);
+        return;
       }
-      return; // 일시 오류 — 다음 폴링에서 다시 확인합니다.
+      schedulePickleLoginPoll(nextPickleLoginPollMs());
+      return; // 일시 오류 — 쉬었다가 다시 확인합니다.
     }
+    const recovered = pickleLogin.pollErrors > 0;
+    pickleLogin.pollErrors = 0;
+    if (recovered) setPickleLoginStatus("화면에 뜬 코드를 피클에게 말해 주세요. 피클이 확인하면 저절로 로그인돼요.");
     const fromServer = data.expiresAt ? Date.parse(data.expiresAt) : NaN;
     if (Number.isFinite(fromServer)) pickleLogin.expiresAt = fromServer;
     // USED 는 approved: true 로도 오기 때문에 승인(APPROVED)보다 먼저 걸러야 합니다.
@@ -317,9 +374,13 @@ async function pollPickleLoginStatus() {
     }
     if (data.status === "APPROVED") {
       await verifyPickleLogin();
+      return;
     }
+    schedulePickleLoginPoll(nextPickleLoginPollMs());
   } catch {
-    // 네트워크 일시 오류는 다음 폴링에서 다시 확인합니다.
+    // 네트워크 일시 오류 — 조금 쉬었다가 다음 폴링에서 다시 확인합니다.
+    pickleLogin.pollErrors += 1;
+    schedulePickleLoginPoll(nextPickleLoginPollMs());
   }
 }
 
@@ -945,6 +1006,28 @@ function rememberLogin(on) {
   } catch {}
 }
 
+// 인트로 로고 아래 아주 작은 버전 표기 — app.py TEMPLATE_VERSION 이 /api/load·/api/session 응답의
+// templateVersion 으로 온다. manifest.json 은 mini-app create 때 빠질 수 있어 런타임에 읽지 않는다.
+function applyTemplateVersion(version) {
+  const el = $("template-version");
+  const v = typeof version === "string" ? version.trim() : "";
+  if (!el || !/^[0-9]+(\.[0-9]+)*$/.test(v)) return;
+  const label = `미니앱 v${v}`;
+  if (el.textContent !== label) el.textContent = label;
+  el.classList.remove("hidden");
+}
+
+async function syncTemplateVersion(version) {
+  if (typeof version === "string" && version.trim()) {
+    applyTemplateVersion(version);
+    return;
+  }
+  try {
+    const info = await fetch("api/load").then((r) => r.json());
+    applyTemplateVersion(info && info.templateVersion);
+  } catch {}
+}
+
 const SPLASH_MIN_MS = 2000; // 인트로를 최소 이만큼은 보여 준 뒤 사르르 넘깁니다.
 const bootedAt = performance.now();
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -956,6 +1039,7 @@ async function boot() {
 
   try {
     const sess = await fetch("api/session").then((r) => r.json());
+    syncTemplateVersion(sess.templateVersion);
     if (!sess.loggedIn) {
       rememberLogin(false);
       showLogin();
@@ -968,6 +1052,7 @@ async function boot() {
     setTab(state.tab);
     await refreshAll();
   } catch {
+    syncTemplateVersion();
     showLogin();
   }
 }
