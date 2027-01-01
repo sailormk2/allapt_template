@@ -1,8 +1,8 @@
 {
   "id": "allapt-miniapp",
   "name": "모두의 아파트 + AI",
-  "version": "2.2.0",
-  "description": "모두의 아파트 + AI 정식 피클 미니앱 템플릿 v2.2 — 인트로 선택 카드 3개(피클로 간편 로그인(1회용 코드) / 피클과 가입 / 이메일로 직접 로그인)·회원가입 링크(https://modooapt.kr/register), 5분 1회용 코드·남은 시간·코드 복사·피클 승인 부탁(prompt:) 링크, 3초 상태 폴링으로 승인 감지 시 자동 로그인, 설정 탭 화면 꺼짐 방지(Wake Lock) 스위치, 입력칸 상시 테두리, 상단 4탭(홈·게시판·내 이력·설정), 홈 7일 막대 그래프, 글 인라인 펼침, 단지 로고 연동, Flask(app.py) API 중계",
+  "version": "2.2.1",
+  "description": "모두의 아파트 + AI 정식 피클 미니앱 템플릿 v2.2 — 인트로 로고 아래 아주 작은 '미니앱 v2.2.1' 버전 표기(app.py TEMPLATE_VERSION → /api/load·/api/session templateVersion), 인트로 선택 카드 3개(피클로 간편 로그인(1회용 코드) / 피클과 가입 / 이메일로 직접 로그인)·회원가입 링크(https://modooapt.kr/register), 5분 1회용 코드·남은 시간·코드 복사·피클 승인 부탁(prompt:) 링크, 3초 상태 폴링(오래 걸리면 5초·429 면 retryAfterSeconds 만큼 쉬었다가)으로 승인 감지 시 자동 로그인, 피클이 대신 가입해 받은 토큰을 세션에 기록하는 POST /api/session, 비통화 시 '피클에게 말로 부탁하기' 버튼, 설정 탭 화면 꺼짐 방지(Wake Lock) 스위치, 입력칸 상시 테두리, 상단 4탭(홈·게시판·내 이력·설정), 홈 7일 막대 그래프, 글 인라인 펼침, 단지 로고 연동, Flask(app.py) API 중계",
   "siteUrl": "https://modooapt.kr",
   "apiBaseUrl": "https://modooapt.kr/api",
   "registerUrl": "https://modooapt.kr/register",
@@ -14,6 +14,7 @@
     "styles.css",
     "app.js",
     "app.py",
+    "README.md",
     "hero.png",
     "logo.png"
   ],
@@ -67,8 +68,13 @@
   ],
   "features": [
     "인트로: 로고·\"함께 사는 곳이 더 편리해지도록.\"·선택 카드 3개(피클로 간편 로그인(1회용 코드) / 피클과 대화로 가입 / 이메일로 직접 로그인)·회원가입 링크(https://modooapt.kr/register)",
-    "피클로 간편 로그인(1회용 코드): 인트로 카드를 누르면 5분짜리 1회용 코드(XXXX-XXXX)와 남은 시간이 뜨고, 3초마다 상태를 확인해 피클이 승인(APPROVED)하면 곧바로 verify 로 로그인해 대시보드로 넘어감 — 코드·JWT 는 메모리와 app.py 서버 세션에만 두고 localStorage·load·로그에 남기지 않음",
+    "피클로 간편 로그인(1회용 코드): 인트로 카드를 누르면 5분짜리 1회용 코드(XXXX-XXXX)와 남은 시간이 뜨고, 3초마다 상태를 확인하고 오래 기다리거나 429 면 서버가 알려 준 retryAfterSeconds 만큼 쉬었다가 다시 확인해 피클이 승인(APPROVED)하면 곧바로 verify 로 로그인해 대시보드로 넘어감 — 코드·JWT 는 메모리와 app.py 서버 세션에만 두고 localStorage·load·로그에 남기지 않음",
     "피클 대행 가입: 페이지가 2.5초마다 api/session 을 확인해 피클이 로그인·가입을 끝내면 저절로 대시보드로 넘어감",
+    "세션 연동: 피클이 대신 가입(POST /api/auth/register)해 받은 토큰을 피클이 `mini-app call <id> POST api/session --data '{\"token\":\"…\",\"apartmentCode\":\"…\"}'` 로 보내면 상류 /auth/me 로 먼저 확인한 뒤 app.py 가 DATA_DIR/session.json 에 원자적으로 기록 — 인트로의 2.5초 api/session 감시가 저절로 홈 화면으로 넘어감(응답·로그에 토큰 없음, 틀린 토큰은 401 이고 아무것도 쓰지 않음)",
+    "비통화 시 '피클에게 말로 부탁하기': 인트로 링크와 홈 아래 고정 버튼(통화 카드가 하단을 덮으면 가려짐)이 prompt: 로 피클에게 말을 건넴",
+    "버전 표기: 인트로 로고('모두의 아파트 + AI') 바로 아래 아주 작은 '미니앱 v2.2.1' — app.py TEMPLATE_VERSION 을 /api/load·/api/session 응답의 templateVersion 으로 받아 표시하므로 manifest.json 이 런타임에 없어도 보이고, 버전을 올리면 자동으로 바뀝니다(manifest.json version 과 일치를 시험으로 강제)",
+    "ZIP(https://modooapt.kr/api/agent/miniapp-template.zip)에 README.md 포함 — 설치·세션·버전 안내가 담긴 8개 파일(manifest.json·index.html·styles.css·app.js·app.py·README.md·hero.png·logo.png)",
+    "설치: 공식 ZIP(https://modooapt.kr/api/agent/miniapp-template.zip)을 작업 폴더에 풀어 `--received` 옵션 없이 `mini-app create index.html` 로 만듭니다 — '⋯ → 신뢰하기' 단계 없이 바로 열립니다",
     "설정 탭 화면 꺼짐 방지(Screen Wake Lock): 미니앱이 보이는 동안 화면이 꺼지지 않도록 스위치(기본 켜짐, 기기 미지원이면 안내)",
     "홈: 수채화 단지 배경 위 통계 카드 4개(공지·소통·민원·문서)와 최근 7일 미니 막대 그래프",
     "글 목록: 소통공간 글을 누르면 제자리에서 펼쳐지는 인라인 상세와 좋아요·싫어요",
@@ -80,6 +86,7 @@
   "api": {
     "load": "/api/load",
     "session": "/api/session",
+    "sessionSave": "/api/session",
     "apartments": "/api/apartments",
     "apartmentsSearch": "/api/apartments/search",
     "signup": "/api/signup",
@@ -131,7 +138,7 @@
     "storage": "app.py 가 DATA_DIR/session.json 에 서버 쪽으로 보관한다(페이지에 토큰을 노출하지 않음)",
     "header": "Authorization: Bearer <JWT>",
     "apartmentHeader": "X-Apartment-Code: <단지 코드>",
-    "note": "미니앱 로그인은 「피클로 간편 로그인(1회용 코드)」을 먼저 안내한다 — 5분 1회용 코드를 피클이 승인하면 저절로 로그인된다. 이메일·비밀번호 로그인은 안전한 금고에 저장하고, 비밀번호는 채팅에 평문으로 남기지 않는다."
+    "note": "미니앱 로그인은 「피클로 간편 로그인(1회용 코드)」을 먼저 안내한다 — 5분 1회용 코드를 피클이 승인하면 저절로 로그인된다. 피클이 대신 가입·로그인해 받은 토큰은 POST /api/session(피클의 mini-app call)으로 미니앱 세션에 기록하고, 이메일·비밀번호 로그인은 「이메일로 직접 로그인」에서 쓰며 비밀번호는 채팅에 평문으로 남기지 않는다. 금고가 없어도 금고를 만들라고 요구하지 않는다."
   },
   "themeTokens": {
     "--ground": "#f6f7f9",

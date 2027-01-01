@@ -193,10 +193,58 @@ html, body {
   padding: 0 6px;
 }
 
-.intro-logo {
+/* 인트로 로고 상자 — 로고 그림과 그 '+AI' 아래 버전 표기를 같은 상자에 얹는다.
+   logo.png(900×300)에는 위 56px·아래 52px 투명 여백이 있고, '+AI' 알약은 y 117~198(아래 끝 66%),
+   'I' 글자 오른쪽 끝은 x 865(96.1%)다. 그래서 버전 표기를 로고 상자 비율(%)로 얹는다. */
+.intro-logo-wrap {
+  position: relative;
   width: min(272px, 78%);
+  isolation: isolate;
+}
+
+.intro-logo {
+  position: relative;
+  z-index: 1;
+  width: 100%;
   height: auto;
   display: block;
+}
+
+/* 다크 모드 — logo.png 의 '모두의아파트' 짙은 초록 글자가 어두운 배경(#101114)에 묻힌다.
+   로고 색·브랜드감을 그대로 두고 뒤에 밝은 둥근 카드를 까는 방식으로 읽히게 한다. */
+.intro-logo-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 9% -3% 5%;
+  z-index: 0;
+  border-radius: 22px;
+  background: #f1f6f3;
+  box-shadow: 0 14px 30px -20px rgba(0, 0, 0, 0.65);
+  display: none;
+  pointer-events: none;
+}
+
+/* 인트로 로고 '+AI' 글자 바로 아래 아주 작은 미니앱 버전 표기 — 값은 app.py TEMPLATE_VERSION 에서 온다.
+   오른쪽 끝(0)을 logo.png '+AI' 의 'I' 오른쪽 끝(x 865/900 = 96.11%)에 맞추고,
+   알약 아래 끝(66%)에서 조금 내려 온다. 상자 비율이라 화면 너비가 달라도 같은 자리다. */
+.template-version {
+  position: absolute;
+  top: 71%;
+  right: 3.889%;
+  margin: 0 -0.02em 0 0;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--faint);
+  white-space: nowrap;
+  z-index: 2;
+}
+
+@media (prefers-color-scheme: dark) {
+  .intro-logo-wrap::before { display: block; }
+  /* 버전 표기는 다크 모드에서도 밝은 카드 위에 놓인다 */
+  .template-version { color: #5b6570; }
 }
 
 .intro-tagline {
@@ -1340,3 +1388,34 @@ input:focus {
 }
 .pickle-login-actions .btn { flex: 1 1 0; }
 .pickle-login-actions .btn:disabled { opacity: 0.5; }
+
+/* === 비통화 시 '피클에게 말로 부탁하기' 버튼 === */
+/* 본문 마지막 카드가 아래 고정 버튼에 가리지 않도록 아래 여백을 둔다. */
+#main-view { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.talk-pickle-fab {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  max-width: calc(100vw - 32px);
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--key);
+  color: var(--on-key);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px -12px rgba(17, 18, 20, 0.6);
+  transition: transform 120ms ease-out;
+}
+.talk-pickle-fab svg { width: 18px; height: 18px; flex: none; }
+.talk-pickle-fab:active { transform: translateX(-50%) scale(0.97); }
+.intro-talk { margin-top: -4px; }

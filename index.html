@@ -16,7 +16,12 @@
     <!-- 인트로 · 시작 화면 -->
     <section id="intro-view" class="intro-view" aria-label="모두의아파트 + AI">
       <div class="intro-inner">
-        <img class="intro-logo" src="logo.png" alt="모두의아파트 + AI">
+        <!-- 로고 그림과 그 '+AI' 바로 아래 버전 표기를 한 상자(intro-logo-wrap)로 묶는다 — 버전 표기는 logo.png 의 '+AI' 'I' 오른쪽 끝에 맞춰 얹는다 -->
+        <div class="intro-logo-wrap">
+          <img class="intro-logo" src="logo.png" alt="모두의아파트 + AI">
+          <!-- 로고 바로 아래 아주 작은 미니앱 버전 표기 — 값은 app.py TEMPLATE_VERSION 을 /api/load·/api/session 응답에서 받아 app.js 가 채운다 -->
+          <p id="template-version" class="template-version hidden" aria-label="미니앱 버전"></p>
+        </div>
         <h1 class="intro-tagline">함께 사는 곳이<br><em>더 편리해지도록.</em></h1>
         <p class="intro-sub">우리 단지의 소식부터 필요한 서류까지, 한 화면에서.</p>
 
@@ -75,6 +80,9 @@
           </form>
           <p class="intro-register">
             <a class="intro-register-link" href="https://modooapt.kr/register" target="_blank" rel="noopener noreferrer">이메일로 직접 회원가입하기</a>
+          </p>
+          <p class="intro-register intro-talk">
+            <a id="intro-talk-pickle" class="intro-register-link intro-talk-link" href="prompt:모두의 아파트 미니앱에서 하고 싶은 일을 피클에게 말로 부탁하고 싶어">피클에게 말로 부탁하기</a>
           </p>
         </div>
       </div>
@@ -224,6 +232,12 @@
           <button id="logout-btn" type="button" class="btn btn-ghost btn-full">로그아웃</button>
         </div>
       </section>
+
+      <!-- 통화 중이 아닐 때(통화 카드가 하단을 덮으면 가려진다) 피클에게 말로 부탁하는 버튼 -->
+      <a id="talk-pickle-fab" class="talk-pickle-fab" href="prompt:모두의 아파트 미니앱에서 하고 싶은 일을 피클에게 말로 부탁하고 싶어">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+        <span>피클에게 말로 부탁하기</span>
+      </a>
     </main>
 
     <!-- 글 상세 보기 시트 (안드로이드 뒤로가기 버그 방지용 내부 ← 버튼) -->

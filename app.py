@@ -1,10 +1,16 @@
 import json
 import os
+import tempfile
 from pathlib import Path
 from flask import Flask, Response, jsonify, request
 import requests
 
 app = Flask(__name__)
+
+# 미니앱 템플릿 버전 — manifest.json 의 version 과 같아야 한다(시험으로 강제).
+# 인트로 로고 아래 아주 작은 "미니앱 v2.2.1" 표기는 이 값을 /api/load · /api/session 응답의
+# templateVersion 으로 받아 app.js 가 그린다(manifest.json 이 런타임에 빠져도 보이도록).
+TEMPLATE_VERSION = "2.2.1"
 
 # 모두의 아파트 공개 API — 기본은 https://modooapt.kr/api 이고, 필요하면 ALLAPT_API_BASE 로 바꿀 수 있다.
 BASE_URL = (os.environ.get("ALLAPT_API_BASE") or "https://modooapt.kr/api").rstrip("/")
@@ -33,19 +39,52 @@ def _safe_logo_target(logo_path: str) -> str:
 
 
 def _read_session() -> dict:
+    # session.json 이 깨졌거나 객체(dict)가 아니면(null·배열·문자열) 빈 세션으로 본다.
     try:
         if SESSION_FILE.exists():
-            return json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+            data = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
     except Exception:
         pass
     return {}
 
 
-def _write_session(data: dict) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = SESSION_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(SESSION_FILE)
+def _session_token(sess) -> str:
+    token = sess.get("token") if isinstance(sess, dict) else ""
+    return token.strip() if isinstance(token, str) else ""
+
+
+def _clean_apt(value) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _write_session(data: dict) -> bool:
+    # 요청이 겹쳐도 같은 임시 파일을 덮어쓰지 않도록 요청마다 다른 임시 파일에 쓰고
+    # 다 쓴 뒤 한 번에 바꿔치기한다(원자적 저장). 실패하면 False.
+    if not isinstance(data, dict):
+        return False
+    tmp_path = ""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".session.", suffix=".tmp", dir=str(DATA_DIR))
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, SESSION_FILE)
+        return True
+    except Exception:
+        try:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        except OSError:
+            pass
+        return False
 
 
 def _clear_session() -> None:
@@ -70,7 +109,7 @@ def _read_state_apt() -> str:
 
 def _proxy(method: str, path: str, params=None, json_body=None):
     sess = _read_session()
-    token = sess.get("token") or ""
+    token = _session_token(sess)
     if not token:
         return jsonify({"message": "로그인이 필요합니다.", "code": "NOT_LOGGED_IN"}), 401
 
@@ -79,12 +118,12 @@ def _proxy(method: str, path: str, params=None, json_body=None):
         "Authorization": f"Bearer {token}",
     }
     apt = (
-        request.headers.get("X-Apartment-Code")
-        or request.args.get("apt")
-        or sess.get("apartmentCode")
+        _clean_apt(request.headers.get("X-Apartment-Code"))
+        or _clean_apt(request.args.get("apt"))
+        or _clean_apt(sess.get("apartmentCode"))
         or _read_state_apt()
         or ""
-    ).strip()
+    )
     if apt:
         headers["X-Apartment-Code"] = apt
 
@@ -111,18 +150,18 @@ def _proxy(method: str, path: str, params=None, json_body=None):
 @app.get("/api/load")
 def load():
     # 공개/보기 전용 링크에도 전달되므로 비밀값·개인정보를 절대 포함하지 않는다.
-    return jsonify({"service": "모두의 아파트", "base": "https://modooapt.kr"})
+    return jsonify({"service": "모두의 아파트", "base": "https://modooapt.kr", "templateVersion": TEMPLATE_VERSION})
 
 
 @app.get("/api/session")
 def get_session():
     sess = _read_session()
-    token = sess.get("token") or ""
+    token = _session_token(sess)
     if not token:
-        return jsonify({"loggedIn": False})
+        return jsonify({"loggedIn": False, "templateVersion": TEMPLATE_VERSION})
 
     headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
-    apt = (request.args.get("apt") or sess.get("apartmentCode") or "").strip()
+    apt = _clean_apt(request.args.get("apt")) or _clean_apt(sess.get("apartmentCode"))
     if apt:
         headers["X-Apartment-Code"] = apt
 
@@ -130,17 +169,18 @@ def get_session():
         r = requests.get(BASE_URL + "/auth/me", headers=headers, timeout=8)
         if r.status_code == 401:
             _clear_session()
-            return jsonify({"loggedIn": False})
+            return jsonify({"loggedIn": False, "templateVersion": TEMPLATE_VERSION})
         data = r.json()
         return jsonify(
             {
                 "loggedIn": True,
+                "templateVersion": TEMPLATE_VERSION,
                 "user": data.get("user"),
                 "currentApartmentCode": apt or (data.get("user") or {}).get("currentApartmentCode"),
             }
         )
     except requests.RequestException as exc:
-        return jsonify({"loggedIn": True, "offline": True, "message": str(exc)})
+        return jsonify({"loggedIn": True, "offline": True, "templateVersion": TEMPLATE_VERSION, "message": str(exc)})
 
 
 @app.get("/api/apartments")
@@ -220,6 +260,66 @@ def signup():
         )
     except requests.RequestException as exc:
         return jsonify({"message": f"가입 연결 실패: {exc}"}), 502
+
+
+def _bearer_token() -> str:
+    raw = request.headers.get("Authorization") or ""
+    if raw.lower().startswith("bearer "):
+        return raw[7:].strip()
+    return ""
+
+
+def _save_session_token(token: str, apartment_code: str = ""):
+    # 상류 GET /auth/me 로 토큰을 먼저 확인한 뒤에만 세션에 저장한다(틀린 토큰은 아무것도 쓰지 않는다).
+    try:
+        r = requests.get(
+            BASE_URL + "/auth/me",
+            headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+            timeout=8,
+        )
+    except requests.RequestException as exc:
+        return 502, {"ok": False, "code": "SESSION_VERIFY_UNAVAILABLE", "message": f"서버 연결 실패: {exc}"}
+    if r.status_code == 401:
+        return 401, {"ok": False, "code": "SESSION_TOKEN_INVALID", "message": "토큰이 올바르지 않거나 만료됐어요. 다시 로그인해 주세요."}
+    if r.status_code != 200:
+        return (502 if r.status_code >= 500 else r.status_code), {
+            "ok": False,
+            "code": "SESSION_VERIFY_FAILED",
+            "message": f"토큰을 확인하지 못했어요. (HTTP {r.status_code})",
+        }
+    try:
+        data = r.json()
+    except Exception:
+        data = {}
+    user = data.get("user") if isinstance(data, dict) and isinstance(data.get("user"), dict) else {}
+    apt = (
+        apartment_code
+        or (user.get("currentApartmentCode") if isinstance(user.get("currentApartmentCode"), str) else "")
+        or (user.get("apartmentCode") if isinstance(user.get("apartmentCode"), str) else "")
+        or ""
+    ).strip()
+    if not _write_session({"token": token, "apartmentCode": apt}):
+        return 500, {"ok": False, "code": "SESSION_WRITE_FAILED", "message": "세션 파일을 저장하지 못했어요."}
+    return 200, {"ok": True, "loggedIn": True, "user": user, "apartmentCode": apt}
+
+
+@app.post("/api/session")
+def save_session():
+    # 피클이 대신 가입(POST /api/auth/register)한 뒤 받은 토큰을 미니앱 세션(session.json)에 기록한다.
+    # 페이지에는 토큰을 보내지 않고 피클이 `mini-app call <id> POST api/session --data ...` 로 부른다.
+    # 응답·로그에 토큰을 싣지 않으며 Cache-Control: no-store 로 돌려준다.
+    body = request.get_json(silent=True)
+    if body is None:
+        # 본문 없이 Authorization 헤더만으로도 부를 수 있다. 다만 비어 있지 않은 본문이 JSON 이 아니면 400.
+        body = {} if not (request.get_data(as_text=True) or "").strip() else None
+    if not isinstance(body, dict):
+        return _pickle_login_reply({"ok": False, "code": "INVALID_BODY", "message": "JSON 본문이 필요합니다."}, 400)
+    token = _clean_text(body.get("token")) or _bearer_token()
+    if not token or len(token) > 4096:
+        return _pickle_login_reply({"ok": False, "code": "INVALID_TOKEN", "message": "저장할 토큰이 필요합니다."}, 400)
+    apartment_code = _clean_text(body.get("apartmentCode"))
+    status, payload = _save_session_token(token, apartment_code)
+    return _pickle_login_reply(payload, status)
 
 
 @app.post("/api/login")
@@ -359,7 +459,7 @@ def pickle_login_verify():
 @app.post("/api/logout")
 def logout():
     sess = _read_session()
-    token = sess.get("token") or ""
+    token = _session_token(sess)
     if token:
         try:
             requests.post(
@@ -376,9 +476,9 @@ def logout():
 @app.post("/api/apartment")
 def set_apartment():
     body = request.get_json(silent=True) or {}
-    code = (body.get("apartmentCode") or "").strip()
+    code = _clean_apt(body.get("apartmentCode")) if isinstance(body, dict) else ""
     sess = _read_session()
-    if not sess.get("token"):
+    if not _session_token(sess):
         return jsonify({"message": "로그인이 필요합니다."}), 401
     sess["apartmentCode"] = code
     _write_session(sess)
@@ -469,14 +569,14 @@ def me():
 @app.get("/api/apt-logo")
 def apt_logo():
     sess = _read_session()
-    token = sess.get("token") or ""
+    token = _session_token(sess)
     apt = (
-        request.headers.get("X-Apartment-Code")
-        or request.args.get("apt")
-        or sess.get("apartmentCode")
+        _clean_apt(request.headers.get("X-Apartment-Code"))
+        or _clean_apt(request.args.get("apt"))
+        or _clean_apt(sess.get("apartmentCode"))
         or _read_state_apt()
         or ""
-    ).strip()
+    )
 
     origin = ORIGIN
     passed_path = (request.args.get("path") or "").strip()
